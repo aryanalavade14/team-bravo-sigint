@@ -1,0 +1,65 @@
+# =========================================
+# Python & Local Environment
+# =========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Testing & caches
+.pytest_cache/
+.cache/
+.mypy_cache/
+.ruff_cache/
+
+# =========================================
+# Data Folder (raw & processed datasets)
+# =========================================
+data/acoustic/raw/
+data/**/raw/
+data/**/processed/
+data/**/.cache/
+data/**/*.wav
+data/**/*.flac
+data/**/*.mp3
+data/**/*.ogg
+data/**/*.npy
+data/**/*.npz
+
+# Keep placeholder files
+!data/.gitkeep
+
+# =========================================
+# Models Folder (generated artifacts & caches)
+# =========================================
+models/**/data/processed/
+models/**/.venv/
+models/**/.pytest_cache/
+models/**/__pycache__/
+models/**/*.npy
+models/**/*.npz
+models/**/*.whl
+
+# Model weights (best_acoustic_cnn.pt is ~1.14 MB and kept for inference/tests;
+# uncomment below if you do not want to commit trained checkpoints)
+# models/**/*.pt
+# models/**/*.pth
+# models/**/*.ckpt
+
+# Accidental 0-byte stray files in acoustic_detection
+models/ood_acoustic/acoustic_detection/(B
+models/ood_acoustic/acoustic_detection/torch.Tensor
+
+# Keep placeholder files
+!models/**/.gitkeep
+
+# =========================================
+# OS & Editor Noise
+# =========================================
+.DS_Store
+Thumbs.db
+desktop.ini

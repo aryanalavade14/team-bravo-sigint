@@ -1,0 +1,19 @@
+
+# Numerical computing
+numpy>=1.26,<2.0
+scipy>=1.13
+pandas>=2.2
+
+# Audio processing
+librosa>=0.10.2
+soundfile>=0.12
+
+# Machine learning and evaluation
+scikit-learn>=1.5
+
+# Visualization
+matplotlib>=3.9
+
+# Utilities
+tqdm>=4.66
+PyYAML>=6.0

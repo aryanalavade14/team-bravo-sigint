@@ -1,0 +1,12 @@
+{
+    "selected_threshold": 0.07,
+    "selection_metric": "F1",
+    "validation_only": true,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tn": 150,
+    "fp": 0,
+    "fn": 0,
+    "tp": 673
+}
