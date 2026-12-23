@@ -1,0 +1,41 @@
+{
+    "best_epoch": 18,
+    "best_validation_loss": 0.0013968470720193045,
+    "validation_metrics": {
+        "val_loss": 0.0013968470720193045,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0
+    },
+    "class_mapping": {
+        "0": "BACKGROUND",
+        "1": "ROTOR_LIKE"
+    },
+    "training_config": {
+        "seed": 42,
+        "batch_size": 32,
+        "learning_rate": 0.001,
+        "max_epochs": 50,
+        "early_stopping_patience": 7,
+        "optimizer": "Adam",
+        "loss": "ClassWeightedCrossEntropyLoss",
+        "scheduler": "ReduceLROnPlateau",
+        "device": "cuda"
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+{'status': 'SUCCESS', 'file': 'drone_0001.wav', 'prediction': {'class': 'ROTOR_LIKE', 'rotor_probability': 0.9638686776161194, 'background_probability': 0.03613130748271942, 'threshold': 0.07, 'is_rotor_detected': True}, 'validation': {'status': 'VALID', 'sample_rate': 22050, 'channels': 1, 'duration': 1.0, 'peak_amplitude': 0.136993408203125, 'rms_amplitude': 0.025556519627571106, 'exact_silence': False, 'near_silence': False, 'clipping_samples': 0, 'possible_clipping': False, 'errors': [], 'warnings': []}, 'model': {'version': 'acoustic_cnn_epoch_18', 'checkpoint_epoch': 18, 'device': 'cuda'}}
