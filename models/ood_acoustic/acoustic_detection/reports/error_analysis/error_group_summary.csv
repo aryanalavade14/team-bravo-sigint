@@ -1,0 +1,5 @@
+error_type,group,error_count
+FALSE_NEGATIVE,drone_interval_04,2
+FALSE_POSITIVE,background_block_04,1
+FALSE_POSITIVE,background_block_09,2
+FALSE_POSITIVE,background_block_13,2
