@@ -1,70 +1,88 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
 
-// Fake data for now. Later this will come from Flask over the WebSocket.
-function mockFrame(tick) {
-  const a = tick / 40;
-  return {
-    snr: 10,
-    waterfall: Array.from({ length: 64 }, (_, i) =>
-      Math.random() * 0.35 + (Math.abs(i - 32 - 12 * Math.sin(a)) < 4 ? 0.6 : 0)
-    ),
-    tracks: [
-      { id: "TRK-001", cls: "DJI_Phantom", x: 420 * Math.cos(a), y: 300 * Math.sin(a), score: 84, unknown: false },
-      { id: "TRK-002", cls: "UNKNOWN_UAS", x: -620 + ((tick * 4) % 900), y: 310 - ((tick * 2) % 450), score: 76, unknown: true },
-    ],
-  };
-}
-
+// Connect to the page's own address. Vite forwards /ws and /api to Flask (see vite.config.js),
+// so the browser never makes a cross-origin connection and no ports are hard-coded here.
+const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/airspace-stream`;
 const SIZE = 600;
-const toPx = (x, y) => [SIZE / 2 + (x * 280) / 800, SIZE / 2 - (y * 280) / 800];
+const AREA_M = 1000; // map covers 0..1000 m in x and y. Change if the team agrees another size.
+const scale = SIZE / AREA_M;
+const toPx = ([x, y]) => [x * scale, SIZE - y * scale];
 
-function drawRadar(ctx, tracks, trails) {
+const STATUS_COLOR = {
+  RESTRICTED_BREACH: "#ff4d3d",
+  WARNING_PERIMETER: "#ffb000",
+  CLEAR: "#bdbdbd",
+  SAFE: "#bdbdbd", // Arya's code currently sends SAFE
+};
+const SEVERITY_CLASS = { CRITICAL: "crit", HIGH: "crit", WARNING: "warn", MEDIUM: "warn", LOW: "dim" };
+
+function drawRadar(ctx, frame, trails) {
   ctx.clearRect(0, 0, SIZE, SIZE);
-  ctx.strokeStyle = "#262626";
-  ctx.fillStyle = "#666";
   ctx.font = "11px monospace";
+  const [ax, ay] = toPx(frame.protected_asset_xy_m);
 
-  [200, 400, 600, 800].forEach((m) => {
+  // range rings around the protected asset
+  ctx.strokeStyle = "#262626";
+  ctx.strokeRect(0, 0, SIZE, SIZE);
+  [100, 200, 300, 400, 500].forEach((m) => {
     ctx.beginPath();
-    ctx.arc(300, 300, (m * 280) / 800, 0, 2 * Math.PI);
+    ctx.arc(ax, ay, m * scale, 0, 2 * Math.PI);
     ctx.stroke();
-    ctx.fillText(`${m}m`, 304, 300 - (m * 280) / 800 + 12);
   });
-  ctx.beginPath();
-  ctx.moveTo(20, 300);
-  ctx.lineTo(580, 300);
-  ctx.moveTo(300, 20);
-  ctx.lineTo(300, 580);
-  ctx.stroke();
 
-  tracks.forEach((t) => {
-    const color = t.unknown ? "#ffb000" : "#ff4d3d";
-    const trail = trails[t.id] || [];
+  // restricted zone rectangle
+  const z = frame.restricted_zone;
+  const [zx, zy] = toPx([z.min_x, z.max_y]);
+  ctx.strokeStyle = "#ff4d3d";
+  ctx.strokeRect(zx, zy, (z.max_x - z.min_x) * scale, (z.max_y - z.min_y) * scale);
+  ctx.fillStyle = "rgba(255,77,61,0.06)";
+  ctx.fillRect(zx, zy, (z.max_x - z.min_x) * scale, (z.max_y - z.min_y) * scale);
+
+  // warning perimeter (only if the backend sends a radius)
+  if (frame.warning_radius_m) {
+    ctx.strokeStyle = "#ffb000";
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.arc(ax, ay, frame.warning_radius_m * scale, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // protected asset
+  ctx.fillStyle = "#e8e6e1";
+  ctx.fillRect(ax - 5, ay - 5, 10, 10);
+  ctx.fillText("ASSET", ax + 10, ay + 4);
+
+  // drones
+  frame.active_tracks.forEach((t) => {
+    const color = STATUS_COLOR[t.zone_status] || "#bdbdbd";
+
     ctx.strokeStyle = color;
     ctx.beginPath();
-    trail.forEach(([px, py], i) => {
-      // start a new line if the drone jumped
-      const jumped = i > 0 && Math.abs(px - trail[i - 1][0]) > 50;
-      if (i === 0 || jumped) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
+    (trails[t.track_id] || []).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
     ctx.stroke();
 
-    const [px, py] = toPx(t.x, t.y);
-    ctx.fillStyle = color;
+    const [rx, ry] = toPx(t.raw_pos_xy_m);
+    ctx.fillStyle = "#555";
+    ctx.fillRect(rx - 1, ry - 1, 3, 3); // raw (noisy) position
+
+    const [px, py] = toPx(t.kalman_pos_xy_m);
     ctx.strokeRect(px - 7, py - 7, 14, 14);
+    ctx.fillStyle = color;
     ctx.fillRect(px - 2, py - 2, 4, 4);
-    ctx.fillText(t.id, px + 12, py - 6);
+    ctx.fillText(t.is_ood_unknown ? `${t.track_id} UNKNOWN` : t.track_id, px + 12, py - 6);
   });
 }
 
 function drawWaterfall(canvas, row) {
   const ctx = canvas.getContext("2d");
   ctx.drawImage(canvas, 0, 3); // shift old rows down
-  row.forEach((v, i) => {
-    ctx.fillStyle = `hsl(0 0% ${Math.min(v, 1) * 90}%)`;
-    ctx.fillRect(i * 5, 0, 5, 3);
+  const w = canvas.width / row.length;
+  row.forEach((db, i) => {
+    const v = Math.min(Math.max((db + 80) / 45, 0), 1); // -80..-35 dB -> 0..1
+    ctx.fillStyle = `hsl(0 0% ${v * 90}%)`;
+    ctx.fillRect(i * w, 0, w + 1, 3);
   });
 }
 
@@ -72,27 +90,49 @@ export default function App() {
   const radarRef = useRef(null);
   const fallRef = useRef(null);
   const trails = useRef({});
-  const [frame, setFrame] = useState(() => mockFrame(0));
+  const [frame, setFrame] = useState(null);
+  const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    let tick = 0;
-    const timer = setInterval(() => setFrame(mockFrame(++tick)), 500);
-    return () => clearInterval(timer);
+    let ws;
+    let retry;
+    const connect = () => {
+      ws = new WebSocket(WS_URL);
+      ws.onopen = () => setConnected(true);
+      ws.onmessage = (e) => setFrame(JSON.parse(e.data));
+      ws.onclose = () => {
+        setConnected(false);
+        retry = setTimeout(connect, 2000); // try again
+      };
+    };
+    connect();
+    return () => {
+      clearTimeout(retry);
+      if (ws) {
+        ws.onclose = null;
+        ws.close();
+      }
+    };
   }, []);
 
   useEffect(() => {
-    frame.tracks.forEach((t) => {
-      trails.current[t.id] = [...(trails.current[t.id] || []), toPx(t.x, t.y)].slice(-30);
+    if (!frame) return;
+    frame.active_tracks.forEach((t) => {
+      const list = trails.current[t.track_id] || [];
+      trails.current[t.track_id] = [...list, toPx(t.kalman_pos_xy_m)].slice(-40);
     });
-    drawRadar(radarRef.current.getContext("2d"), frame.tracks, trails.current);
-    drawWaterfall(fallRef.current, frame.waterfall);
+    drawRadar(radarRef.current.getContext("2d"), frame, trails.current);
+    drawWaterfall(fallRef.current, frame.waterfall_row_db);
   }, [frame]);
 
   return (
     <main>
       <header>
-        <span>SYS-OP // TEAM BRAVO</span>
-        <span>SNR {frame.snr} dB · SIMULATED DATA</span>
+        <span>SYS-OP // TEAM BRAVO · {frame ? frame.scenario_id : "NO SCENARIO"}</span>
+        <span>
+          SNR {frame ? frame.estimated_snr_db : "--"} dB ·{" "}
+          <b className={connected ? "ok" : "crit"}>{connected ? "CONNECTED" : "DISCONNECTED"}</b>
+        </span>
       </header>
       <h1>SIGINT</h1>
 
@@ -105,22 +145,37 @@ export default function App() {
         <div>
           <section>
             <h2>002 — Active Tracks</h2>
-            {frame.tracks.map((t) => (
-              <div className="row" key={t.id}>
-                <span>{t.id}</span>
-                <span>{t.cls}</span>
-                <b className={t.unknown ? "warn" : "crit"}>{t.score}</b>
+            {!frame && <p className="dim">Waiting for data...</p>}
+            {frame && frame.active_tracks.map((t) => (
+              <div className="track" key={t.track_id}>
+                <div className="row">
+                  <span>{t.track_id} {t.is_ood_unknown && <span className="badge">UNKNOWN</span>}</span>
+                  <b style={{ color: STATUS_COLOR[t.zone_status] }}>{Math.round(t.threat_score)}</b>
+                </div>
+                <div className="dim">
+                  {t.drone_class} · {t.flight_mode} · {t.zone_status}
+                </div>
+                <div className="dim">
+                  {t.direction} · RF {t.rf_confidence == null ? "n/a" : t.rf_confidence} ·
+                  acoustic {t.acoustic_confirmed ? "confirmed" : "no data"}
+                </div>
               </div>
             ))}
           </section>
+
           <section>
             <h2>003 — RF Waterfall</h2>
             <canvas ref={fallRef} width={320} height={150} />
           </section>
+
           <section>
             <h2>004 — Alerts</h2>
-            <p className="crit">CRITICAL · TRK-001 in restricted zone</p>
-            <p className="warn">WARNING · TRK-002 unknown signature</p>
+            {frame && frame.alerts.length === 0 && <p className="dim">No active alerts</p>}
+            {frame && frame.alerts.map((a) => (
+              <p key={a.alert_id} className={SEVERITY_CLASS[a.severity] || "dim"}>
+                {a.severity} · {a.track_id} · {a.message}
+              </p>
+            ))}
           </section>
         </div>
       </div>
